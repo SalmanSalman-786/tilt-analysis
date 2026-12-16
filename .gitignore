@@ -1,0 +1,20 @@
+# Python bytecode & environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+
+# Runtime video/frame artifacts & SQLite database (keep .gitkeep directories)
+Tree_Monitoring/data/uploaded_videos/*
+!Tree_Monitoring/data/uploaded_videos/.gitkeep
+Tree_Monitoring/data/processed_frames/*
+!Tree_Monitoring/data/processed_frames/.gitkeep
+Tree_Monitoring/data/reference_images/*
+!Tree_Monitoring/data/reference_images/.gitkeep
+Tree_Monitoring/results/*
+!Tree_Monitoring/results/.gitkeep
+*.db
+*.sqlite
+*.sqlite3
