@@ -477,30 +477,21 @@ def get_reference_frame(
         cap.release()
 
 
-def create_sample_tree_video(
-    output_path: Optional[str | Path] = None,
-    duration_sec: float = 8.0,
-    fps: int = 15,
-    width: int = 800,
-    height: int = 600,
-    initial_angle_deg: float = 0.5,
-    max_additional_lean_deg: float = 4.6,
+def _render_synthetic_tree_video(
+    output_path: Path,
+    duration_sec: float,
+    fps: int,
+    width: int,
+    height: int,
+    angle_for_progress: Callable[[float], float],
 ) -> Path:
-    """Generate a synthetic tree inclination test video for demonstration and QA.
-
-    Default duration is 8.0 seconds so a 2.0-second extraction interval yields
-    5 cleanly spaced frames (0s, 2s, 4s, 6s, 8s) for testing and visualization.
-    """
+    """Shared synthetic tree video renderer driven by angle_for_progress(progress_0_to_1)."""
     ensure_directories()
-    if output_path is None:
-        output_path = UPLOADED_VIDEOS_DIR / "sample_tree_inclination_demo.mp4"
-    dest = Path(output_path)
-
     total_frames = max(2, int(round(duration_sec * fps)))
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    writer = cv2.VideoWriter(str(dest), fourcc, float(fps), (width, height))
+    writer = cv2.VideoWriter(str(output_path), fourcc, float(fps), (width, height))
     if not writer.isOpened():
-        raise RuntimeError(f"Failed to initialize VideoWriter for {dest}")
+        raise RuntimeError(f"Failed to initialize VideoWriter for {output_path}")
 
     bg = np.zeros((height, width, 3), dtype=np.uint8)
     horizon_y = int(height * 0.78)
@@ -526,8 +517,7 @@ def create_sample_tree_video(
     try:
         for idx in range(total_frames):
             progress = idx / max(1, total_frames - 1)
-            sway = 0.35 * np.sin(2.0 * np.pi * progress * 2.5)
-            angle_deg = initial_angle_deg + max_additional_lean_deg * (progress ** 1.15) + sway
+            angle_deg = float(angle_for_progress(progress))
             angle_rad = np.deg2rad(angle_deg)
 
             frame = bg.copy()
@@ -588,4 +578,47 @@ def create_sample_tree_video(
     finally:
         writer.release()
 
-    return dest
+    return output_path
+
+
+def create_sample_tree_video(
+    output_path: Optional[str | Path] = None,
+    duration_sec: float = 8.0,
+    fps: int = 15,
+    width: int = 800,
+    height: int = 600,
+    initial_angle_deg: float = 0.5,
+    max_additional_lean_deg: float = 4.6,
+) -> Path:
+    """Generate a synthetic progressive-lean tree video for demonstration and QA."""
+    ensure_directories()
+    dest = Path(output_path) if output_path else (UPLOADED_VIDEOS_DIR / "sample_tree_inclination_demo.mp4")
+
+    def _lean_curve(p: float) -> float:
+        sway = 0.35 * np.sin(2.0 * np.pi * p * 2.5)
+        return initial_angle_deg + max_additional_lean_deg * (p ** 1.15) + sway
+
+    return _render_synthetic_tree_video(dest, duration_sec, fps, width, height, _lean_curve)
+
+
+def create_sample_storm_recovery_video(
+    output_path: Optional[str | Path] = None,
+    duration_sec: float = 10.0,
+    fps: int = 15,
+    width: int = 800,
+    height: int = 600,
+    initial_angle_deg: float = 0.5,
+    peak_gust_bending_deg: float = 6.0,
+    residual_deg: float = 0.2,
+) -> Path:
+    """Generate a synthetic storm-gust bending and elastic recovery tree video."""
+    ensure_directories()
+    dest = Path(output_path) if output_path else (UPLOADED_VIDEOS_DIR / "sample_storm_recovery_demo.mp4")
+
+    def _gust_recovery_curve(p: float) -> float:
+        # Smooth bell-shaped wind gust peaking at p=0.45 and recovering afterward
+        gust = peak_gust_bending_deg * float(np.exp(-((p - 0.45) / 0.18) ** 2))
+        residual = residual_deg * float(1.0 / (1.0 + np.exp(-(p - 0.55) * 10.0)))
+        return initial_angle_deg + gust + residual
+
+    return _render_synthetic_tree_video(dest, duration_sec, fps, width, height, _gust_recovery_curve)

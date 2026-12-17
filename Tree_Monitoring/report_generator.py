@@ -46,19 +46,23 @@ def generate_analysis_charts(
     fig, axes = plt.subplots(2, 2, figsize=(13, 8.5), dpi=130, constrained_layout=True)
     fig.patch.set_facecolor("#FFFFFF")
 
-    t = df["timestamp_sec"].to_numpy()
-    angles = df["angle_deg"].to_numpy()
-    smoothed = df["smoothed_angle_deg"].to_numpy()
-    delta = df["delta_angle_deg"].to_numpy()
-    lateral = df["lateral_offset_px"].to_numpy()
-    velocity = df["angular_velocity_deg_s"].to_numpy()
+    valid_df = df[df["angle_deg"].notna()] if "angle_deg" in df.columns else df
+    rel_df = valid_df[valid_df["delta_angle_deg"].notna()] if "delta_angle_deg" in valid_df.columns else valid_df
+    t = valid_df["timestamp_sec"].to_numpy()
+    angles = valid_df["angle_deg"].to_numpy()
+    t_rel = rel_df["timestamp_sec"].to_numpy()
+    smoothed = rel_df["smoothed_angle_deg"].to_numpy()
+    delta = rel_df["delta_angle_deg"].to_numpy()
+    lateral = valid_df["lateral_offset_px"].to_numpy()
+    velocity = valid_df["angular_velocity_deg_s"].fillna(0.0).to_numpy()
     conf = df["confidence"].to_numpy()
+    t_all = df["timestamp_sec"].to_numpy()
 
     # Panel 1: Trunk Inclination Angle Over Time
     ax1 = axes[0, 0]
     ax1.plot(t, angles, color="#1F77B4", alpha=0.55, linewidth=1.4, marker="o", markersize=3.5, label="Measured Angle")
-    ax1.plot(t, smoothed, color="#0B3C5D", linewidth=2.3, label="Smoothed Trend")
-    ax1.axhline(summary.baseline_angle_deg, color="#2CA02C", linestyle="--", linewidth=1.3, label=f"Baseline ({summary.baseline_angle_deg:+.2f}°)")
+    ax1.plot(t_rel, smoothed, color="#0B3C5D", linewidth=2.3, label="Smoothed Trend")
+    ax1.axhline(change_report.baseline_angle_deg, color="#2CA02C", linestyle="--", linewidth=1.3, label=f"Baseline ({change_report.baseline_angle_deg:+.2f}°)")
     if len(t) >= 2:
         # Linear regression line
         slope = summary.lean_rate_deg_per_sec
@@ -73,19 +77,19 @@ def generate_analysis_charts(
     # Panel 2: Relative Angular Change (Delta) & Threshold Bands
     ax2 = axes[0, 1]
     max_y = max(
-        thresholds.critical_deg * 1.25,
-        float(np.max(np.abs(delta))) * 1.15 if len(delta) else 4.0,
+        thresholds.inspection_recommended_deg * 1.25,
+        float(np.nanmax(np.abs(delta))) * 1.15 if len(delta) else 4.0,
     )
-    ax2.axhspan(-thresholds.warning_deg, thresholds.warning_deg, color="#E8F8F0", alpha=0.65, label="Normal Zone")
-    ax2.axhspan(thresholds.warning_deg, thresholds.critical_deg, color="#FFF4E0", alpha=0.75)
-    ax2.axhspan(-thresholds.critical_deg, -thresholds.warning_deg, color="#FFF4E0", alpha=0.75, label="Warning Zone")
-    ax2.axhline(thresholds.warning_deg, color="#F39C12", linestyle="--", linewidth=1.1)
-    ax2.axhline(-thresholds.warning_deg, color="#F39C12", linestyle="--", linewidth=1.1)
-    ax2.axhline(thresholds.critical_deg, color="#E74C3C", linestyle="--", linewidth=1.2, label=f"Critical (±{thresholds.critical_deg:.1f}°)")
-    ax2.axhline(-thresholds.critical_deg, color="#E74C3C", linestyle="--", linewidth=1.2)
+    ax2.axhspan(-thresholds.change_detected_deg, thresholds.change_detected_deg, color="#E8F8F0", alpha=0.65, label="Stable Zone")
+    ax2.axhspan(thresholds.change_detected_deg, thresholds.inspection_recommended_deg, color="#FFF4E0", alpha=0.75)
+    ax2.axhspan(-thresholds.inspection_recommended_deg, -thresholds.change_detected_deg, color="#FFF4E0", alpha=0.75, label="Change Detected Zone")
+    ax2.axhline(thresholds.change_detected_deg, color="#F39C12", linestyle="--", linewidth=1.1)
+    ax2.axhline(-thresholds.change_detected_deg, color="#F39C12", linestyle="--", linewidth=1.1)
+    ax2.axhline(thresholds.inspection_recommended_deg, color="#E74C3C", linestyle="--", linewidth=1.2, label=f"Inspection Threshold (±{thresholds.inspection_recommended_deg:.1f}°)")
+    ax2.axhline(-thresholds.inspection_recommended_deg, color="#E74C3C", linestyle="--", linewidth=1.2)
     ax2.axhline(0.0, color="#555555", linewidth=0.9)
 
-    ax2.plot(t, delta, color="#8E44AD", linewidth=2.0, marker="o", markersize=3.5, label="Delta Angle (Δθ)")
+    ax2.plot(t_rel, delta, color="#8E44AD", linewidth=2.0, marker="o", markersize=3.5, label="Delta Angle (Δθ)")
     ax2.set_ylim(-max_y, max_y)
     ax2.set_title(f"Relative Change from Baseline [{change_report.overall_status}]", fontsize=11, fontweight="bold")
     ax2.set_xlabel("Time (s)")
@@ -116,7 +120,7 @@ def generate_analysis_charts(
     ax4.grid(True, linestyle="--", alpha=0.35)
 
     ax4_r = ax4.twinx()
-    line_conf = ax4_r.plot(t, conf, color="#2E86C1", linestyle="-.", linewidth=1.6, label="Confidence (0-1)")
+    line_conf = ax4_r.plot(t_all, conf, color="#2E86C1", linestyle="-.", linewidth=1.6, label="Confidence (0-1)")
     ax4_r.set_ylabel("Confidence", color="#2E86C1")
     ax4_r.set_ylim(0.0, 1.08)
     ax4_r.tick_params(axis="y", labelcolor="#2E86C1")
@@ -167,7 +171,7 @@ def generate_text_report(
             for ev in change_report.events
         )
         if change_report.events
-        else "- No warning or critical threshold events were triggered."
+        else "- No persistent change or inspection threshold events were triggered."
     )
 
     report_md = f"""# Single Tree Structural Change Monitoring Report
@@ -175,8 +179,8 @@ def generate_text_report(
 **Session ID:** `{session_uid}`  
 **Tree Identifier:** {tree_label}  
 **Generated At:** {generated_at}  
-**Overall Structural Status:** **{change_report.overall_status}**  
-**Movement Pattern:** {change_report.movement_pattern}
+**Monitoring Category:** **{change_report.overall_status}**  
+**Inclination Trend:** {change_report.inclination_trend} ({change_report.movement_pattern})
 
 ---
 
@@ -187,7 +191,7 @@ def generate_text_report(
 | Resolution | {metadata.resolution} |
 | Frame Rate | {metadata.fps} FPS |
 | Video Duration | {metadata.duration_sec:.2f} s ({metadata.total_frames} total frames) |
-| Frames Analyzed | {summary.total_frames_analyzed} (spanning {summary.duration_analyzed_sec:.2f} s) |
+| Frames Analyzed | {summary.valid_frames_count}/{summary.total_frames_analyzed} valid (spanning {summary.duration_analyzed_sec:.2f} s) |
 | Tree ROI (x, y, w, h) | `({roi.x}, {roi.y}, {roi.w}, {roi.h})` ({roi.selection_mode}) |
 
 ---
@@ -195,22 +199,24 @@ def generate_text_report(
 ## 2. Trunk Inclination Measurements
 | Metric | Value |
 |---|---|
-| Baseline Angle | {summary.baseline_angle_deg:+.3f} deg |
-| Final Angle | {summary.final_angle_deg:+.3f} deg |
-| Net Inclination Change (Δθ) | {summary.net_change_deg:+.3f} deg ({summary.dominant_direction}) |
-| Maximum Absolute Deviation | {summary.max_abs_change_deg:.3f} deg (at t={summary.peak_change_timestamp_sec:.2f}s, Frame #{summary.peak_change_frame_index}) |
+| Baseline Angle (t={change_report.baseline_timestamp_sec:.2f}s) | {change_report.baseline_angle_deg:+.3f} deg |
+| Current Angle | {change_report.current_angle_deg:+.3f} deg |
+| Maximum Measured Angle | {change_report.max_measured_angle_deg:+.3f} deg |
+| Difference from Baseline | {change_report.difference_from_baseline_deg:+.3f} deg (Max Smoothed: {change_report.max_difference_from_baseline_deg:.3f} deg) |
+| Duration of Observed Change | {change_report.duration_of_observed_change_sec:.2f} s |
 | Min / Max Observed Angle | {summary.min_angle_deg:+.3f} deg / {summary.max_angle_deg:+.3f} deg |
 | Mean ± Std Dev | {summary.mean_angle_deg:+.3f} ± {summary.std_angle_deg:.3f} deg |
 | Linear Lean Rate | {summary.lean_rate_deg_per_sec:+.4f} deg/s (R² = {summary.trend_r_squared:.3f}) |
-| Max Angular Velocity | {summary.max_angular_velocity_deg_s:.3f} deg/s |
 | Mean Detection Confidence | {summary.mean_confidence:.3f} |
 
 ---
 
-## 3. Thresholds & Detected Events
-- **Warning Threshold:** ±{thresholds.warning_deg:.2f} deg
-- **Critical Threshold:** ±{thresholds.critical_deg:.2f} deg
-- **Rapid Velocity Threshold:** {thresholds.rapid_velocity_deg_s:.2f} deg/s
+## 3. User-Configurable Thresholds & Events
+- **Change Detected Threshold:** ±{thresholds.change_detected_deg:.2f} deg
+- **Inspection Recommended Threshold:** ±{thresholds.inspection_recommended_deg:.2f} deg
+- **Stability Tolerance:** ±{thresholds.stability_tolerance_deg:.2f} deg
+- **Minimum Persistent Frames:** {thresholds.min_persistence_frames} consecutive frames
+- **Smoothing Window:** {thresholds.smoothing_window} frames
 
 {events_lines}
 

@@ -149,10 +149,10 @@ def save_monitoring_session(
                 roi.y,
                 roi.w,
                 roi.h,
-                summary.baseline_angle_deg,
-                summary.final_angle_deg,
-                summary.net_change_deg,
-                summary.max_abs_change_deg,
+                change_report.baseline_angle_deg,
+                change_report.current_angle_deg,
+                change_report.difference_from_baseline_deg,
+                change_report.max_difference_from_baseline_deg,
                 summary.lean_rate_deg_per_sec,
                 summary.mean_confidence,
                 change_report.movement_pattern,
@@ -165,6 +165,12 @@ def save_monitoring_session(
         )
         session_id = int(cursor.lastrowid)
 
+        # Store only reliable measurements with complete baseline-relative values
+        valid_rows = measurements_df[
+            measurements_df["angle_deg"].notna()
+            & measurements_df["delta_angle_deg"].notna()
+            & measurements_df["smoothed_angle_deg"].notna()
+        ]
         rows_to_insert = [
             (
                 session_id,
@@ -173,12 +179,12 @@ def save_monitoring_session(
                 float(row["angle_deg"]),
                 float(row["delta_angle_deg"]),
                 float(row["smoothed_angle_deg"]),
-                float(row["angular_velocity_deg_s"]),
-                float(row["lateral_offset_px"]),
+                float(row["angular_velocity_deg_s"]) if not pd.isna(row["angular_velocity_deg_s"]) else 0.0,
+                float(row["lateral_offset_px"]) if not pd.isna(row["lateral_offset_px"]) else 0.0,
                 float(row["confidence"]),
                 str(row["alert_level"]),
             )
-            for _, row in measurements_df.iterrows()
+            for _, row in valid_rows.iterrows()
         ]
         conn.executemany(
             """
